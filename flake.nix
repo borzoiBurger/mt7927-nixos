@@ -67,14 +67,20 @@
       };
 
       # Generator function for kernel-version-specific packages
-      mkMt7927 =
-        kernel:
+      mkMt7927 = kernel:
         let
-          isClang = kernel.stdenv.cc.isClang or false;
           kernelBuild = "${kernel.dev}/lib/modules/${kernel.modDirVersion}/build";
-          makeFlags = if isClang then "LLVM=1 CC=clang" else "";
-        in
-        rec {
+          # Mirrors nixpkgs' linuxPackages.kernelModuleMakeFlags; includes the
+          # kmodigest cmd_sign override that generates the .ko.cer files.
+          moduleMakeFlags = pkgs.lib.escapeShellArgs (
+            kernel.commonMakeFlags
+            ++ [
+              "KBUILD_OUTPUT=${kernelBuild}"
+              "DEPMOD=true"
+              "INSTALL_MOD_STRIP=1"
+            ]
+          );
+        in {
           firmware = kernel.stdenv.mkDerivation {
             pname = "mediatek-mt7927-firmware";
             version = "2.1";
@@ -127,16 +133,15 @@
             '';
             buildPhase = ''
               runHook preBuild
-              make -C ${kernelBuild} M=$(pwd) ${makeFlags} modules
+              make -C ${kernelBuild} M=$(pwd) ${moduleMakeFlags} modules
               runHook postBuild
             '';
             installPhase = ''
               runHook preInstall
-              modDir="$out/lib/modules/${kernel.modDirVersion}/extra/mt76"
-              install -dm755 "$modDir/mt7921" "$modDir/mt7925"
-              install -m644 mt76.ko mt76-connac-lib.ko mt792x-lib.ko "$modDir/"
-              install -m644 mt7921/*.ko "$modDir/mt7921/"
-              install -m644 mt7925/*.ko "$modDir/mt7925/"
+              make -C ${kernelBuild} M=$(pwd) ${moduleMakeFlags} \
+                INSTALL_MOD_PATH=$out \
+                INSTALL_MOD_DIR=extra/mt76 \
+                modules_install
               runHook postInstall
             '';
           };
@@ -150,14 +155,16 @@
             buildPhase = ''
               runHook preBuild
               echo "obj-m += btusb.o btmtk.o" > Makefile
-              make -C ${kernelBuild} M=$(pwd) ${makeFlags} modules
+              make -C ${kernelBuild} M=$(pwd) ${moduleMakeFlags} modules
               runHook postBuild
             '';
             installPhase = ''
               runHook preInstall
-              modDir="$out/lib/modules/${kernel.modDirVersion}/extra/bluetooth"
-              install -dm755 "$modDir"
-              install -m644 btusb.ko btmtk.ko "$modDir/"
+              make -C ${kernelBuild} M=$(pwd) ${moduleMakeFlags} \
+                INSTALL_MOD_PATH=$out \
+                INSTALL_MOD_DIR=extra/bluetooth \
+                DEPMOD=true \
+                modules_install
               runHook postInstall
             '';
           };
